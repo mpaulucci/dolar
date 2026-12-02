@@ -1,7 +1,8 @@
 # Dólar hoy
 
-A tiny installable web app (PWA) showing Argentina's MEP and crypto dollar rates, plus oficial, blue, CCL and tarjeta.
-Rates come live from https://dolarapi.com (free, no API key) every time the app opens, and every 5 minutes while it is open.
+A tiny installable web app (PWA) showing how many pesos you get per dollar: MEP, Belo and crypto, plus oficial, blue and CCL.
+The big number is the *compra* rate (what you receive when selling dollars); the best of the three is highlighted.
+Rates come live every time the app opens, and every 5 minutes while it is open, from https://dolarapi.com and, for Belo, CriptoYa's USDT/ARS quote (https://criptoya.com/api/belo/usdt/ars/1). Both are free and need no API key.
 
 ## Files
 - `index.html`: the whole app (HTML + CSS + JS)

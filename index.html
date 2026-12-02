@@ -53,7 +53,8 @@ main{padding:0 16px 24px;margin:-40px auto 0;max-width:560px;display:grid;gap:12
 .big .val{font-size:clamp(40px,13vw,56px);font-weight:700;line-height:1.05;letter-spacing:-.02em;margin:4px 0 6px;white-space:nowrap}
 .big .val small{font-size:.45em;font-weight:600;color:var(--muted);margin-right:4px}
 .big .sub{font-size:14px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.pill{font-size:13px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--sun);color:#3A2A00;white-space:nowrap}
+.pill{font-size:13px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--line);color:var(--ink);white-space:nowrap}
+.pill.best{background:var(--sun);color:#3A2A00}
 .rows{padding:6px 20px}
 .row{display:flex;justify-content:space-between;align-items:baseline;padding:12px 0;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
@@ -78,28 +79,36 @@ footer a{color:inherit}
 <main>
   <div id="err" role="alert"></div>
 
-  <section class="card big" id="mep">
+  <section class="card big" id="bolsa">
     <div class="name"><span>Dólar MEP</span><span class="when"></span></div>
     <div class="val"><small>$</small><span class="v">—</span></div>
-    <div class="sub"><span class="buy">Compra —</span><span class="note">venta</span></div>
+    <div class="sub"><span class="other">Venta —</span><span class="pill" hidden></span></div>
+  </section>
+
+  <section class="card big" id="belo">
+    <div class="name"><span>Belo</span><span class="when"></span></div>
+    <div class="val"><small>$</small><span class="v">—</span></div>
+    <div class="sub"><span class="other">Venta —</span><span class="pill" hidden></span></div>
   </section>
 
   <section class="card big" id="cripto">
     <div class="name"><span>Dólar cripto</span><span class="when"></span></div>
     <div class="val"><small>$</small><span class="v">—</span></div>
-    <div class="sub"><span class="buy">Compra —</span><span class="pill" id="gap" hidden></span></div>
+    <div class="sub"><span class="other">Venta —</span><span class="pill" hidden></span></div>
   </section>
 
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
 </main>
 
-<footer>Datos: <a href="https://dolarapi.com" rel="noopener">DolarAPI</a> · precios de venta en ARS</footer>
+<footer>Precio grande = compra (lo que te pagan por cada dólar)<br>Datos: <a href="https://dolarapi.com" rel="noopener">DolarAPI</a> · Belo vía <a href="https://criptoya.com" rel="noopener">CriptoYa</a> (USDT/ARS)</footer>
 
 <script>
 {
   const API = 'https://dolarapi.com/v1/dolares';
+  const BELO = 'https://criptoya.com/api/belo/usdt/ars/1';
+  const BIG = ['bolsa','belo','cripto'];
   const KEY = 'dolar-last';
-  const OTHERS = [['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL'],['tarjeta','Tarjeta']];
+  const OTHERS = [['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
   const nf = new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const $ = s => document.querySelector(s);
 
@@ -115,31 +124,40 @@ footer a{color:inherit}
   const fillBig = (id, d) => {
     const el = $('#' + id);
     if (!d) return;
-    el.querySelector('.v').textContent = nf.format(d.venta);
-    el.querySelector('.buy').textContent = 'Compra $ ' + nf.format(d.compra);
+    el.querySelector('.v').textContent = nf.format(d.compra);
+    el.querySelector('.other').textContent = 'Venta $ ' + nf.format(d.venta);
     el.querySelector('.when').textContent = ago(d.fechaActualizacion);
   };
 
   const render = (list, fetchedAt, stale) => {
     const by = Object.fromEntries(list.map(d => [d.casa, d]));
-    fillBig('mep', by.bolsa);
-    fillBig('cripto', by.cripto);
+    BIG.forEach(k => fillBig(k, by[k]));
 
-    const gap = $('#gap');
-    if (by.bolsa && by.cripto) {
-      const pct = (by.cripto.venta / by.bolsa.venta - 1) * 100;
-      gap.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(1).replace('.', ',') + '% vs MEP';
-      gap.hidden = false;
-    }
+    // Who pays the most pesos per dollar right now?
+    const present = BIG.filter(k => by[k]);
+    const best = present.reduce((a, k) => (!a || by[k].compra > by[a].compra) ? k : a, null);
+    present.forEach(k => {
+      const pill = $('#' + k + ' .pill');
+      const isBest = k === best && present.length > 1;
+      let txt = '';
+      if (k !== 'bolsa' && by.bolsa) {
+        const pct = (by[k].compra / by.bolsa.compra - 1) * 100;
+        txt = (pct >= 0 ? '+' : '') + pct.toFixed(1).replace('.', ',') + '% vs MEP';
+      }
+      if (isBest) txt = txt ? 'Mejor · ' + txt : 'Mejor';
+      pill.textContent = txt;
+      pill.classList.toggle('best', isBest);
+      pill.hidden = !txt;
+    });
 
     const others = $('#others');
     others.replaceChildren(...OTHERS.filter(([k]) => by[k]).map(([k, label]) => {
       const row = document.createElement('div');
       row.className = 'row';
       const b = document.createElement('b'); b.textContent = label;
-      const s = document.createElement('span'); s.textContent = 'compra ' + nf.format(by[k].compra);
+      const s = document.createElement('span'); s.textContent = 'venta ' + nf.format(by[k].venta);
       const left = document.createElement('div'); left.append(b, document.createElement('br'), s);
-      const st = document.createElement('strong'); st.textContent = '$ ' + nf.format(by[k].venta);
+      const st = document.createElement('strong'); st.textContent = '$ ' + nf.format(by[k].compra);
       row.append(left, st);
       return row;
     }));
@@ -158,16 +176,34 @@ footer a{color:inherit}
     $('#refresh').classList.add('spin');
     $('#err').style.display = 'none';
     try {
-      const r = await fetch(API, {cache: 'no-store'});
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const list = await r.json();
-      save(list);
-      render(list, Date.now(), false);
-    } catch (e) {
-      const last = load();
-      if (last) render(last.list, last.at, true);
+    const [d, b] = await Promise.allSettled([
+      fetch(API, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error('DolarAPI ' + r.status); return r.json(); }),
+      fetch(BELO, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error('CriptoYa ' + r.status); return r.json(); }),
+    ]);
+    const last = load();
+    const prev = last ? last.list : [];
+    const list = [];
+    const fails = [];
+    if (d.status === 'fulfilled') list.push(...d.value.filter(x => x.casa !== 'belo'));
+    else { fails.push(d.reason.message); list.push(...prev.filter(x => x.casa !== 'belo')); }
+    if (b.status === 'fulfilled' && b.value.totalBid) {
+      list.push({casa: 'belo', compra: b.value.totalBid, venta: b.value.totalAsk,
+                 fechaActualizacion: new Date(b.value.time * 1000).toISOString()});
+    } else {
+      fails.push(b.status === 'rejected' ? b.reason.message : 'Belo sin datos');
+      const pb = prev.find(x => x.casa === 'belo'); if (pb) list.push(pb);
+    }
+    const ok = fails.length < 2;
+    if (ok) save(list);
+    if (list.length) render(list, ok ? Date.now() : (last ? last.at : Date.now()), !ok);
+    if (fails.length) {
       const err = $('#err');
-      err.textContent = 'No se pudo actualizar (' + e.message + ').';
+      err.textContent = 'No se pudo actualizar: ' + fails.join(', ') + '.';
+      err.style.display = 'block';
+    }
+    } catch (e) {
+      const err = $('#err');
+      err.textContent = 'Error: ' + e.message;
       err.style.display = 'block';
     } finally {
       busy = false;
