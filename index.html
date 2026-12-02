@@ -116,6 +116,7 @@ footer a{color:inherit}
   const HKEY = 'hist-v3';
   const INFL = 'https://api.argentinadatos.com/v1/finanzas/indices/inflacion';
   let infl = []; // monthly CPI % (INDEC), fecha = last day of month
+  let liveCripto = null; // latest cripto compra, for the real-terms card
   let itc = null; // ITCRM, from itcrm.json (written daily by a GitHub Action)
   let hist = {}; // casa -> last ~45 daily closes
   const KEY = 'dolar-last';
@@ -170,6 +171,7 @@ footer a{color:inherit}
 
     const t = new Date(fetchedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
     $('#status').textContent = (stale ? 'Sin conexión · último dato ' : 'Actualizado ') + t;
+    liveCripto = by.cripto ? by.cripto.compra : null;
     renderReal();
   };
 
@@ -232,29 +234,49 @@ footer a{color:inherit}
       const ser = itc.series, [lastD, lastV] = ser[ser.length - 1];
       const before = days => { const t = shift(lastD, days); const r = [...ser].reverse().find(x => x[0] <= t); return r ? r[1] : null; };
       const ch = v => v ? arrow((lastV / v - 1) * 100) : null;
-      const d1 = ch(ser[ser.length - 2][1]), d30 = ch(before(30)), d365 = ch(before(365));
-      const parts = [d1 && d1 + ' 1d', d30 && d30 + ' 30d', d365 && d365 + ' 12m'].filter(Boolean).join(' · ');
+      const d1 = ch(ser[ser.length - 2][1]), d365 = ch(before(365));
+      const parts = [d1 && d1 + ' 1d', d365 && d365 + ' 12m'].filter(Boolean).join(' · ');
       items.push(item('ITCRM', lastV.toFixed(1).replace('.', ','), [
         [parts, 'k'],
         ['Peso más fuerte que el ' + Math.round(itc.pct_days_weaker_since_2003) + '% de los días desde 2003 (prom. ' + Math.round(itc.avg_since_2003) + ') · BCRA, ' + lastD.slice(8) + '/' + lastD.slice(5, 7)],
       ]));
     }
-    // 2) Peso real vs USD (up = stronger peso): pesos per dollar (cripto rate, proxy for Belo) deflated by INDEC CPI, same calendar months.
+    // 2) Peso real vs USD (up = stronger peso), to TODAY, no lag:
+    //    cripto dollar (proxy for Belo) vs a daily CPI index = INDEC monthly IPC, spread geometrically
+    //    within each month, extended past the last published month at the average of the last 3 months.
     const h = hist.cripto, n = infl.length;
     if (h && h.length && n >= 13) {
-      const at = d => [...h].reverse().find(x => x.fecha <= d);
-      const real = (from, to, months) => {
-        const a = at(from), b = at(to); if (!a || !b) return null;
-        const usd = b.compra / a.compra - 1, ipc = months.reduce((acc, m) => acc * (1 + m.valor / 100), 1) - 1;
+      const today = localDate();
+      const days = (a, b) => (new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5;
+      const ends = [];
+      const d0 = new Date(infl[0].fecha + 'T12:00'); d0.setDate(0);
+      let I = 1; ends.push([localDate(d0), 1]);
+      for (const m of infl) { I *= 1 + m.valor / 100; ends.push([m.fecha, I]); }
+      const rr = Math.pow(infl.slice(-3).reduce((a, m) => a * (1 + m.valor / 100), 1), 1 / 3) - 1;
+      const cpiAt = d => {
+        if (d <= ends[0][0]) return null;
+        for (let k = 1; k < ends.length; k++) if (d <= ends[k][0]) {
+          const [st, Is] = ends[k - 1], [en, Ie] = ends[k];
+          return Is * Math.pow(Ie / Is, days(st, d) / days(st, en));
+        }
+        const [en, Ie] = ends[ends.length - 1];
+        return Ie * Math.pow(1 + rr, days(en, d) / 30.4375);
+      };
+      const fxAt = d => { const r = [...h].reverse().find(x => x.fecha <= d); return r ? r.compra : null; };
+      const fxNow = liveCripto || h[h.length - 1].compra;
+      const win = back => {
+        const from = shift(today, back), fx0 = fxAt(from), c0 = cpiAt(from), c1 = cpiAt(today);
+        if (!fx0 || !c0 || !c1) return null;
+        const usd = fxNow / fx0 - 1, ipc = c1 / c0 - 1;
         return {usd: usd * 100, ipc: ipc * 100, peso: ((1 + ipc) / (1 + usd) - 1) * 100};
       };
-      const m1 = real(infl[n - 2].fecha, infl[n - 1].fecha, infl.slice(-1));
-      const y1 = real(infl[n - 13].fecha, infl[n - 1].fecha, infl.slice(-12));
+      const m1 = win(30), y1 = win(365);
       if (m1 && y1) {
-        const mon = MESES[+infl[n - 1].fecha.slice(5, 7) - 1];
-        items.push(item('Peso real vs USD', arrow(y1.peso) + ' 12m', [
-          [arrow(m1.peso) + ' ' + mon + ' (USD ' + (m1.usd >= 0 ? '+' : '−') + fmtPct(m1.usd) + ', IPC ' + fmtPct(m1.ipc) + ')', 'k'],
-          ['12m: USD ' + (y1.usd >= 0 ? '+' : '−') + fmtPct(y1.usd) + ', IPC ' + fmtPct(y1.ipc) + ' · dólar cripto deflactado por IPC'],
+        const sg = v => (v >= 0 ? '+' : '−') + fmtPct(v);
+        const lastMon = MESES[+infl[n - 1].fecha.slice(5, 7) - 1];
+        items.push(item('Peso real vs USD', arrow(m1.peso) + ' 30d', [
+          [arrow(y1.peso) + ' 12m · 30d: USD ' + sg(m1.usd) + ', IPC ~' + fmtPct(m1.ipc), 'k'],
+          ['12m: USD ' + sg(y1.usd) + ', IPC ~' + fmtPct(y1.ipc) + ' · dólar cripto; IPC INDEC hasta ' + lastMon + ', luego est. ' + fmtPct(rr * 100) + '/mes (prom. 3 meses)'],
         ]));
       }
     }
