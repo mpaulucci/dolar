@@ -64,12 +64,13 @@ main{padding:0 16px 24px;margin:-40px auto 0;max-width:560px;display:grid;gap:12
 .row .right{text-align:right}
 .delta{display:block;font-size:13px;color:var(--muted);white-space:nowrap;margin-top:2px}
 #real h2{font-size:15px;font-weight:600;color:var(--muted);margin:12px 0 0}
-#real .row{display:block}
-#real .row b{display:block;font-size:14px;font-weight:600;color:var(--muted)}
-#real .row strong{display:block;font-size:20px;margin:2px 0}
-#real .row strong.up{color:light-dark(#137a3a,#5fd38b)}
-#real .row strong.down{color:light-dark(#b3261e,#ff8a80)}
-#real .row span{white-space:normal;font-size:13px}
+#real .item{padding:12px 0;border-top:1px solid var(--line)}
+#real h2+.item,#real .item:first-of-type{border-top:0}
+#real .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#real .top b{font-weight:600}
+#real .top strong{font-size:20px;white-space:nowrap}
+#real .l{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+#real .l.k{color:var(--ink)}
 #real p{font-size:12px;color:var(--muted);margin:0 0 12px;line-height:1.4}
 #err{display:none;background:#FDECEC;color:#7A1C1C;border-radius:12px;padding:10px 14px;font-size:14px}
 @media (prefers-color-scheme:dark){#err{background:#3A1A1A;color:#F5C2C2}}
@@ -97,10 +98,10 @@ footer a{color:inherit}
 
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
 
-  <section class="card rows" id="real" aria-label="Poder de compra del dólar" hidden>
-    <h2>Poder de compra de tu dólar</h2>
+  <section class="card rows" id="real" aria-label="Tipo de cambio real" hidden>
+    <h2>Tipo de cambio real</h2>
     <div id="realRows"></div>
-    <p id="realNote"></p>
+    <p>▼ = el peso se aprecia en términos reales · ▲ = se deprecia</p>
   </section>
 </main>
 
@@ -115,6 +116,7 @@ footer a{color:inherit}
   const HKEY = 'hist-v3';
   const INFL = 'https://api.argentinadatos.com/v1/finanzas/indices/inflacion';
   let infl = []; // monthly CPI % (INDEC), fecha = last day of month
+  let itc = null; // ITCRM, from itcrm.json (written daily by a GitHub Action)
   let hist = {}; // casa -> last ~45 daily closes
   const KEY = 'dolar-last';
   const OTHERS = [['bolsa','MEP'],['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
@@ -209,43 +211,66 @@ footer a{color:inherit}
   };
 
   try { ['oficial-hist', 'hist-v2'].forEach(k => localStorage.removeItem(k)); } catch {}
-  // Real terms: dollar change (cripto rate, the closest proxy for Belo) vs INDEC inflation,
-  // over the same calendar months. "Rinde más" = your dollar buys more pesos' worth of goods.
-  const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-  const monthName = f => MESES[+f.slice(5, 7) - 1];
+  // Real exchange rate card. Both rows use the same convention: down = real peso appreciation.
+  const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   const fmtPct = v => Math.abs(v).toFixed(1).replace('.', ',') + '%';
+  const arrow = v => (v > 0.05 ? '▲ ' : v < -0.05 ? '▼ ' : '= ') + fmtPct(v);
+  const shift = (d, days) => localDate(new Date(new Date(d + 'T12:00').getTime() - days * 864e5));
+  const item = (name, value, lines) => {
+    const el = document.createElement('div'); el.className = 'item';
+    const top = document.createElement('div'); top.className = 'top';
+    const b = document.createElement('b'); b.textContent = name;
+    const st = document.createElement('strong'); st.textContent = value;
+    top.append(b, st); el.append(top);
+    lines.forEach(([t, cls]) => { const l = document.createElement('span'); l.className = 'l' + (cls ? ' ' + cls : ''); l.textContent = t; el.append(l); });
+    return el;
+  };
   const renderReal = () => {
-    const card = $('#real'), h = hist.cripto;
-    if (!infl.length || !h || !h.length) { card.hidden = true; return; }
-    const at = d => [...h].reverse().find(x => x.fecha <= d);
-    const n = infl.length;
-    const periods = [];
-    // last published month
-    if (n >= 2) periods.push({label: monthName(infl[n - 1].fecha).replace(/^./, c => c.toUpperCase()), from: infl[n - 2].fecha, to: infl[n - 1].fecha, months: infl.slice(-1)});
-    // last 12 published months
-    if (n >= 13) periods.push({label: 'Últimos 12 meses', from: infl[n - 13].fecha, to: infl[n - 1].fecha, months: infl.slice(-12)});
-    const rows = periods.map(p => {
-      const a = at(p.from), b = at(p.to);
-      if (!a || !b) return null;
-      const dollar = b.compra / a.compra - 1;
-      const inflation = p.months.reduce((acc, m) => acc * (1 + m.valor / 100), 1) - 1;
-      const real = ((1 + dollar) / (1 + inflation) - 1) * 100;
-      const row = document.createElement('div'); row.className = 'row';
-      const name = document.createElement('b'); name.textContent = p.label;
-      const st = document.createElement('strong');
-      let why;
-      if (Math.abs(real) < 0.05) { st.textContent = 'Tu dólar rinde igual'; why = 'sin cambio real'; }
-      else if (real > 0) { st.textContent = 'Tu dólar rinde ' + fmtPct(real) + ' más'; st.className = 'up'; why = 'el peso se depreció'; }
-      else { st.textContent = 'Tu dólar rinde ' + fmtPct(real) + ' menos'; st.className = 'down'; why = 'el peso se apreció'; }
-      const sub = document.createElement('span');
-      sub.textContent = 'dólar ' + (dollar >= 0 ? '+' : '−') + fmtPct(dollar * 100) + ' · inflación ' + fmtPct(inflation * 100) + ' · ' + why;
-      row.append(name, st, sub);
-      return row;
-    }).filter(Boolean);
-    if (!rows.length) { card.hidden = true; return; }
-    $('#realRows').replaceChildren(...rows);
-    $('#realNote').textContent = 'Cuánto más o menos compra tu dólar en Argentina, descontada la inflación. Usa el dólar cripto (≈ Belo) a fin de cada mes y la inflación del INDEC; último dato publicado: ' + monthName(infl[n - 1].fecha) + '.';
+    const items = [];
+    // 1) ITCRM (BCRA): multilateral real exchange rate, base 17-12-15 = 100. Lower = stronger peso.
+    if (itc && itc.series && itc.series.length > 2) {
+      const ser = itc.series, [lastD, lastV] = ser[ser.length - 1];
+      const before = days => { const t = shift(lastD, days); const r = [...ser].reverse().find(x => x[0] <= t); return r ? r[1] : null; };
+      const ch = v => v ? arrow((lastV / v - 1) * 100) : null;
+      const d1 = ch(ser[ser.length - 2][1]), d30 = ch(before(30)), d365 = ch(before(365));
+      const parts = [d1 && d1 + ' 1d', d30 && d30 + ' 30d', d365 && d365 + ' 12m'].filter(Boolean).join(' · ');
+      items.push(item('ITCRM', lastV.toFixed(1).replace('.', ','), [
+        [parts, 'k'],
+        ['Peso más fuerte que el ' + Math.round(itc.pct_days_weaker_since_2003) + '% de los días desde 2003 (prom. ' + Math.round(itc.avg_since_2003) + ') · BCRA, ' + lastD.slice(8) + '/' + lastD.slice(5, 7)],
+      ]));
+    }
+    // 2) USD (cripto rate, proxy for Belo) deflated by INDEC CPI, same calendar months.
+    const h = hist.cripto, n = infl.length;
+    if (h && h.length && n >= 13) {
+      const at = d => [...h].reverse().find(x => x.fecha <= d);
+      const real = (from, to, months) => {
+        const a = at(from), b = at(to); if (!a || !b) return null;
+        const usd = b.compra / a.compra - 1, ipc = months.reduce((acc, m) => acc * (1 + m.valor / 100), 1) - 1;
+        return {usd: usd * 100, ipc: ipc * 100, real: ((1 + usd) / (1 + ipc) - 1) * 100};
+      };
+      const m1 = real(infl[n - 2].fecha, infl[n - 1].fecha, infl.slice(-1));
+      const y1 = real(infl[n - 13].fecha, infl[n - 1].fecha, infl.slice(-12));
+      if (m1 && y1) {
+        const mon = MESES[+infl[n - 1].fecha.slice(5, 7) - 1];
+        items.push(item('USD real', arrow(y1.real) + ' 12m', [
+          [arrow(m1.real) + ' ' + mon + ' (USD ' + (m1.usd >= 0 ? '+' : '−') + fmtPct(m1.usd) + ', IPC ' + fmtPct(m1.ipc) + ')', 'k'],
+          ['12m: USD ' + (y1.usd >= 0 ? '+' : '−') + fmtPct(y1.usd) + ', IPC ' + fmtPct(y1.ipc) + ' · dólar cripto deflactado por IPC'],
+        ]));
+      }
+    }
+    const card = $('#real');
+    if (!items.length) { card.hidden = true; return; }
+    $('#realRows').replaceChildren(...items);
     card.hidden = false;
+  };
+  const loadItcrm = async () => {
+    try {
+      const r = await fetch('itcrm.json', {cache: 'no-cache'});
+      if (!r.ok) throw new Error(r.status);
+      itc = await r.json();
+      try { localStorage.setItem('itcrm', JSON.stringify(itc)); } catch {}
+    } catch { try { itc = JSON.parse(localStorage.getItem('itcrm')); } catch {} }
+    renderReal();
   };
 
   const save = (list) => { try { localStorage.setItem(KEY, JSON.stringify({list, at: Date.now()})); } catch {} };
@@ -299,10 +324,11 @@ footer a{color:inherit}
   if (last) render(last.list, last.at, true);
   refresh();
   loadHist().then(changed => { const l = load(); if (changed && l) render(l.list, l.at, false); });
+  loadItcrm();
 
-  $('#refresh').addEventListener('click', refresh);
+  $('#refresh').addEventListener('click', () => { refresh(); loadItcrm(); });
   // Refresh whenever the app comes back to the foreground (e.g. reopened from the home screen).
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refresh(); loadItcrm(); } });
   // And every 5 minutes while open.
   setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5 * 60 * 1000);
 

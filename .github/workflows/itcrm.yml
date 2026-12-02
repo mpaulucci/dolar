@@ -1,0 +1,33 @@
+name: Update ITCRM
+
+on:
+  schedule:
+    # BCRA usually updates the file in the afternoon (Buenos Aires time)
+    - cron: "17 13 * * *"
+    - cron: "17 22 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/update_itcrm.py
+      - .github/workflows/itcrm.yml
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/update_itcrm.py
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- itcrm.json; then echo "No change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add itcrm.json
+          git commit -m "Update ITCRM data"
+          git push
