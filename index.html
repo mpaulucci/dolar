@@ -98,10 +98,10 @@ footer a{color:inherit}
 
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
 
-  <section class="card rows" id="real" aria-label="Peso real" hidden>
-    <h2>Peso real</h2>
+  <section class="card rows" id="real" aria-label="Tipo de cambio real" hidden>
+    <h2>Tipo de cambio real</h2>
     <div id="realRows"></div>
-    <p>▲ = el peso se fortalece en términos reales · ▼ = se debilita</p>
+    <p>ITCRM: ▼ = peso más fuerte · Peso real: ▲ = peso más fuerte</p>
   </section>
 </main>
 
@@ -227,21 +227,19 @@ footer a{color:inherit}
   };
   const renderReal = () => {
     const items = [];
-    // Everything is expressed as the value of the PESO (IMF/BIS REER convention): up = stronger peso.
-    // 1) Multilateral: inverse of the BCRA's ITCRM (which is pesos per foreign basket, up = weaker peso).
+    // 1) ITCRM (BCRA): multilateral real exchange rate, base 17-12-15 = 100. Lower = stronger peso.
     if (itc && itc.series && itc.series.length > 2) {
       const ser = itc.series, [lastD, lastV] = ser[ser.length - 1];
       const before = days => { const t = shift(lastD, days); const r = [...ser].reverse().find(x => x[0] <= t); return r ? r[1] : null; };
-      const ch = v => v ? arrow((v / lastV - 1) * 100) : null; // peso index = 1/ITCRM
+      const ch = v => v ? arrow((lastV / v - 1) * 100) : null;
       const d1 = ch(ser[ser.length - 2][1]), d30 = ch(before(30)), d365 = ch(before(365));
       const parts = [d1 && d1 + ' 1d', d30 && d30 + ' 30d', d365 && d365 + ' 12m'].filter(Boolean).join(' · ');
-      const pesoIdx = (10000 / lastV).toFixed(1).replace('.', ',');
-      items.push(item('Multilateral', pesoIdx, [
+      items.push(item('ITCRM', lastV.toFixed(1).replace('.', ','), [
         [parts, 'k'],
-        ['Más fuerte que el ' + Math.round(itc.pct_days_weaker_since_2003) + '% de los días desde 2003 · = 100/ITCRM (BCRA ' + lastV.toFixed(1).replace('.', ',') + ', ' + lastD.slice(8) + '/' + lastD.slice(5, 7) + ')'],
+        ['Peso más fuerte que el ' + Math.round(itc.pct_days_weaker_since_2003) + '% de los días desde 2003 (prom. ' + Math.round(itc.avg_since_2003) + ') · BCRA, ' + lastD.slice(8) + '/' + lastD.slice(5, 7)],
       ]));
     }
-    // 2) Vs USD: pesos per dollar (cripto rate, proxy for Belo) deflated by INDEC CPI, same calendar months.
+    // 2) Peso real vs USD (up = stronger peso): pesos per dollar (cripto rate, proxy for Belo) deflated by INDEC CPI, same calendar months.
     const h = hist.cripto, n = infl.length;
     if (h && h.length && n >= 13) {
       const at = d => [...h].reverse().find(x => x.fecha <= d);
@@ -254,7 +252,7 @@ footer a{color:inherit}
       const y1 = real(infl[n - 13].fecha, infl[n - 1].fecha, infl.slice(-12));
       if (m1 && y1) {
         const mon = MESES[+infl[n - 1].fecha.slice(5, 7) - 1];
-        items.push(item('Vs USD', arrow(y1.peso) + ' 12m', [
+        items.push(item('Peso real vs USD', arrow(y1.peso) + ' 12m', [
           [arrow(m1.peso) + ' ' + mon + ' (USD ' + (m1.usd >= 0 ? '+' : '−') + fmtPct(m1.usd) + ', IPC ' + fmtPct(m1.ipc) + ')', 'k'],
           ['12m: USD ' + (y1.usd >= 0 ? '+' : '−') + fmtPct(y1.usd) + ', IPC ' + fmtPct(y1.ipc) + ' · dólar cripto deflactado por IPC'],
         ]));
