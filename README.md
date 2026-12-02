@@ -1,7 +1,7 @@
 # Dólar hoy
 
 A tiny installable web app (PWA) showing how many pesos you get per dollar: Belo (USDC) as the main card, plus MEP, cripto, oficial, blue and CCL.
-All prices are the *compra* rate (what you receive when selling dollars); the Belo card shows how it compares with MEP.
+All prices are the *compra* rate (what you receive when selling dollars); the Belo card shows how it compares with the oficial (highlighted) and MEP rates.
 Each row in the list shows its change vs yesterday's close and vs 30 days ago (daily history from https://api.argentinadatos.com, fetched once a day).
 A "Tipo de cambio real" card shows:
 - **ITCRM** (BCRA's multilateral real exchange rate, base 17-12-15 = 100; lower = stronger peso) with 1d and 12m change and where today sits vs. all days since 2003. A GitHub Action (`.github/workflows/itcrm.yml`) downloads BCRA's Excel twice a day and writes `itcrm.json`, because the BCRA file can't be fetched from a browser. The 30d change is not shown: BCRA's most recent values are provisional and, as of Dec 2026, the 30d move was hard to reconcile with the nominal move plus published/expected inflation.
