@@ -61,6 +61,8 @@ main{padding:0 16px 24px;margin:-40px auto 0;max-width:560px;display:grid;gap:12
 .row b{font-weight:600}
 .row span{color:var(--muted);font-size:14px;white-space:nowrap}
 .row strong{font-size:18px;white-space:nowrap}
+.row .right{text-align:right}
+.delta{display:block;font-size:13px;color:var(--muted);white-space:nowrap;margin-top:2px}
 #err{display:none;background:#FDECEC;color:#7A1C1C;border-radius:12px;padding:10px 14px;font-size:14px}
 @media (prefers-color-scheme:dark){#err{background:#3A1A1A;color:#F5C2C2}}
 footer{text-align:center;font-size:13px;color:var(--muted);padding:4px 16px 20px}
@@ -101,6 +103,9 @@ footer a{color:inherit}
   const API = 'https://dolarapi.com/v1/dolares';
   const BELO = 'https://criptoya.com/api/belo/usdc/ars/1';
   const BIG = ['bolsa','belo'];
+  const HIST = 'https://api.argentinadatos.com/v1/cotizaciones/dolares/oficial';
+  const HKEY = 'oficial-hist';
+  let hist = null; // last ~45 daily closes of the oficial rate
   const KEY = 'dolar-last';
   const OTHERS = [['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
   const nf = new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -152,12 +157,43 @@ footer a{color:inherit}
       const s = document.createElement('span'); s.textContent = 'venta ' + nf.format(by[k].venta);
       const left = document.createElement('div'); left.append(b, document.createElement('br'), s);
       const st = document.createElement('strong'); st.textContent = '$ ' + nf.format(by[k].compra);
-      row.append(left, st);
+      const right = document.createElement('div'); right.className = 'right'; right.append(st);
+      const dl = k === 'oficial' ? deltaText(by[k].compra) : '';
+      if (dl) { const sm = document.createElement('small'); sm.className = 'delta'; sm.textContent = dl; right.append(sm); }
+      row.append(left, right);
       return row;
     }));
 
     const t = new Date(fetchedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
     $('#status').textContent = (stale ? 'Sin conexión · último dato ' : 'Actualizado ') + t;
+  };
+
+  const localDate = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const pct = (now, then) => {
+    const v = (now / then - 1) * 100;
+    return (v > 0.05 ? '▲ ' : v < -0.05 ? '▼ ' : '= ') + Math.abs(v).toFixed(1).replace('.', ',') + '%';
+  };
+  // "hoy" = live vs last close before today; "30d" = live vs the close 30 days ago.
+  const deltaText = (live) => {
+    if (!hist || !hist.length) return '';
+    const today = localDate();
+    const d30 = localDate(new Date(Date.now() - 30 * 864e5));
+    const prev = [...hist].reverse().find(h => h.fecha < today);
+    const old = [...hist].reverse().find(h => h.fecha <= d30);
+    const parts = [];
+    if (prev) parts.push(pct(live, prev.compra) + ' hoy');
+    if (old) parts.push(pct(live, old.compra) + ' 30d');
+    return parts.join(' · ');
+  };
+  // History is ~370 KB, so fetch it at most once a day and keep the last 45 days.
+  const loadHist = async () => {
+    try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) { hist = c.list; if (c.day === localDate()) return false; } } catch {}
+    try {
+      const all = await fetch(HIST).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      hist = all.slice(-45).map(h => ({fecha: h.fecha, compra: h.compra}));
+      try { localStorage.setItem(HKEY, JSON.stringify({day: localDate(), list: hist})); } catch {}
+      return true;
+    } catch { return false; }
   };
 
   const save = (list) => { try { localStorage.setItem(KEY, JSON.stringify({list, at: Date.now()})); } catch {} };
@@ -206,9 +242,11 @@ footer a{color:inherit}
   };
 
   // Paint cached values instantly, then fetch fresh ones.
+  try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) hist = c.list; } catch {}
   const last = load();
   if (last) render(last.list, last.at, true);
   refresh();
+  loadHist().then(changed => { const l = load(); if (changed && l) render(l.list, l.at, false); });
 
   $('#refresh').addEventListener('click', refresh);
   // Refresh whenever the app comes back to the foreground (e.g. reopened from the home screen).
