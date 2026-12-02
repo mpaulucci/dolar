@@ -1,7 +1,7 @@
 // Caches the app shell so it opens instantly and works offline.
 // Rates are NOT cached here; the page keeps the last values itself.
-// Bump VERSION whenever you change index.html so phones pick up the new version.
-const VERSION = 'v3';
+// Bump VERSION when you change the cached files; the page auto-reloads when a new worker takes over.
+const VERSION = 'v4';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -22,7 +22,8 @@ self.addEventListener('fetch', e => {
 
   // Network first, so updates show up right away; fall back to the cache when offline.
   e.respondWith(
-    fetch(e.request)
+    // no-cache = always revalidate with the server (cheap ETag check), so updates show on next open
+    fetch(e.request.url, {cache: 'no-cache', credentials: 'same-origin'})
       .then(res => {
         const copy = res.clone();
         caches.open(VERSION).then(c => c.put(e.request, copy));

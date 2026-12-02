@@ -21,4 +21,4 @@ Open that URL in Chrome → ⋮ menu → **Install app** (or "Add to home screen
 It opens full-screen with its own icon, without the browser bar.
 
 ## Updating it later
-Edit `index.html`, then bump `VERSION` in `sw.js` (e.g. `v1` → `v2`) so phones fetch the new version.
+Edit and push. Bump `VERSION` in `sw.js` too; the installed app checks for a new version every time it is opened and reloads itself (GitHub Pages' CDN can add a few minutes of delay).
