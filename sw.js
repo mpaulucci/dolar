@@ -1,7 +1,7 @@
 // Caches the app shell so it opens instantly and works offline.
 // Rates are NOT cached here; the page keeps the last values itself.
 // Bump VERSION when you change the cached files; the page auto-reloads when a new worker takes over.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

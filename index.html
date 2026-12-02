@@ -91,12 +91,6 @@ footer a{color:inherit}
     <div class="sub"><span class="other">Venta —</span><span class="pill" hidden></span></div>
   </section>
 
-  <section class="card big" id="cripto">
-    <div class="name"><span>Dólar cripto</span><span class="when"></span></div>
-    <div class="val"><small>$</small><span class="v">—</span></div>
-    <div class="sub"><span class="other">Venta —</span><span class="pill" hidden></span></div>
-  </section>
-
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
 </main>
 
@@ -106,9 +100,9 @@ footer a{color:inherit}
 {
   const API = 'https://dolarapi.com/v1/dolares';
   const BELO = 'https://criptoya.com/api/belo/usdc/ars/1';
-  const BIG = ['bolsa','belo','cripto'];
+  const BIG = ['bolsa','belo'];
   const KEY = 'dolar-last';
-  const OTHERS = [['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
+  const OTHERS = [['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
   const nf = new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const $ = s => document.querySelector(s);
 
