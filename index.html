@@ -63,6 +63,14 @@ main{padding:0 16px 24px;margin:-40px auto 0;max-width:560px;display:grid;gap:12
 .row strong{font-size:18px;white-space:nowrap}
 .row .right{text-align:right}
 .delta{display:block;font-size:13px;color:var(--muted);white-space:nowrap;margin-top:2px}
+#real h2{font-size:15px;font-weight:600;color:var(--muted);margin:12px 0 0}
+#real .row{display:block}
+#real .row b{display:block;font-size:14px;font-weight:600;color:var(--muted)}
+#real .row strong{display:block;font-size:20px;margin:2px 0}
+#real .row strong.up{color:light-dark(#137a3a,#5fd38b)}
+#real .row strong.down{color:light-dark(#b3261e,#ff8a80)}
+#real .row span{white-space:normal;font-size:13px}
+#real p{font-size:12px;color:var(--muted);margin:0 0 12px;line-height:1.4}
 #err{display:none;background:#FDECEC;color:#7A1C1C;border-radius:12px;padding:10px 14px;font-size:14px}
 @media (prefers-color-scheme:dark){#err{background:#3A1A1A;color:#F5C2C2}}
 footer{text-align:center;font-size:13px;color:var(--muted);padding:4px 16px 20px}
@@ -88,6 +96,12 @@ footer a{color:inherit}
   </section>
 
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
+
+  <section class="card rows" id="real" aria-label="Poder de compra del dólar" hidden>
+    <h2>Poder de compra de tu dólar</h2>
+    <div id="realRows"></div>
+    <p id="realNote"></p>
+  </section>
 </main>
 
 <footer>Precios = compra (lo que te pagan por cada dólar)<br>Datos: <a href="https://dolarapi.com" rel="noopener">DolarAPI</a> · Belo vía <a href="https://criptoya.com" rel="noopener">CriptoYa</a> (USDC/ARS)</footer>
@@ -98,7 +112,9 @@ footer a{color:inherit}
   const BELO = 'https://criptoya.com/api/belo/usdc/ars/1';
   const BIG = ['belo'];
   const HIST = 'https://api.argentinadatos.com/v1/cotizaciones/dolares/';
-  const HKEY = 'hist-v2';
+  const HKEY = 'hist-v3';
+  const INFL = 'https://api.argentinadatos.com/v1/finanzas/indices/inflacion';
+  let infl = []; // monthly CPI % (INDEC), fecha = last day of month
   let hist = {}; // casa -> last ~45 daily closes
   const KEY = 'dolar-last';
   const OTHERS = [['bolsa','MEP'],['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
@@ -152,6 +168,7 @@ footer a{color:inherit}
 
     const t = new Date(fetchedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
     $('#status').textContent = (stale ? 'Sin conexión · último dato ' : 'Actualizado ') + t;
+    renderReal();
   };
 
   const localDate = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -176,20 +193,61 @@ footer a{color:inherit}
   const loadHist = async () => {
     let cached = null;
     try { cached = JSON.parse(localStorage.getItem(HKEY)); } catch {}
-    if (cached) { hist = cached.hist; if (cached.day === localDate()) return false; }
+    if (cached) { hist = cached.hist; infl = cached.infl || []; if (cached.day === localDate()) return false; }
     const casas = OTHERS.map(([k]) => k);
-    const got = await Promise.allSettled(casas.map(k => fetch(HIST + k).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
+    const getJ = u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    const [inf, ...got] = await Promise.allSettled([getJ(INFL), ...casas.map(k => getJ(HIST + k))]);
+    if (inf.status === 'fulfilled') infl = inf.value.slice(-24);
     let any = false;
     got.forEach((g, i) => {
-      if (g.status === 'fulfilled') { hist[casas[i]] = g.value.slice(-45).map(x => ({fecha: x.fecha, compra: x.compra})); any = true; }
+      if (g.status === 'fulfilled') { hist[casas[i]] = g.value.slice(-420).map(x => ({fecha: x.fecha, compra: x.compra})); any = true; }
     });
-    if (any && got.every(g => g.status === 'fulfilled')) {
-      try { localStorage.setItem(HKEY, JSON.stringify({day: localDate(), hist})); } catch {}
+    if (any && inf.status === 'fulfilled' && got.every(g => g.status === 'fulfilled')) {
+      try { localStorage.setItem(HKEY, JSON.stringify({day: localDate(), hist, infl})); } catch {}
     }
     return any;
   };
 
-  try { localStorage.removeItem('oficial-hist'); } catch {}
+  try { ['oficial-hist', 'hist-v2'].forEach(k => localStorage.removeItem(k)); } catch {}
+  // Real terms: dollar change (cripto rate, the closest proxy for Belo) vs INDEC inflation,
+  // over the same calendar months. "Rinde más" = your dollar buys more pesos' worth of goods.
+  const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  const monthName = f => MESES[+f.slice(5, 7) - 1];
+  const fmtPct = v => Math.abs(v).toFixed(1).replace('.', ',') + '%';
+  const renderReal = () => {
+    const card = $('#real'), h = hist.cripto;
+    if (!infl.length || !h || !h.length) { card.hidden = true; return; }
+    const at = d => [...h].reverse().find(x => x.fecha <= d);
+    const n = infl.length;
+    const periods = [];
+    // last published month
+    if (n >= 2) periods.push({label: monthName(infl[n - 1].fecha).replace(/^./, c => c.toUpperCase()), from: infl[n - 2].fecha, to: infl[n - 1].fecha, months: infl.slice(-1)});
+    // last 12 published months
+    if (n >= 13) periods.push({label: 'Últimos 12 meses', from: infl[n - 13].fecha, to: infl[n - 1].fecha, months: infl.slice(-12)});
+    const rows = periods.map(p => {
+      const a = at(p.from), b = at(p.to);
+      if (!a || !b) return null;
+      const dollar = b.compra / a.compra - 1;
+      const inflation = p.months.reduce((acc, m) => acc * (1 + m.valor / 100), 1) - 1;
+      const real = ((1 + dollar) / (1 + inflation) - 1) * 100;
+      const row = document.createElement('div'); row.className = 'row';
+      const name = document.createElement('b'); name.textContent = p.label;
+      const st = document.createElement('strong');
+      let why;
+      if (Math.abs(real) < 0.05) { st.textContent = 'Tu dólar rinde igual'; why = 'sin cambio real'; }
+      else if (real > 0) { st.textContent = 'Tu dólar rinde ' + fmtPct(real) + ' más'; st.className = 'up'; why = 'el peso se depreció'; }
+      else { st.textContent = 'Tu dólar rinde ' + fmtPct(real) + ' menos'; st.className = 'down'; why = 'el peso se apreció'; }
+      const sub = document.createElement('span');
+      sub.textContent = 'dólar ' + (dollar >= 0 ? '+' : '−') + fmtPct(dollar * 100) + ' · inflación ' + fmtPct(inflation * 100) + ' · ' + why;
+      row.append(name, st, sub);
+      return row;
+    }).filter(Boolean);
+    if (!rows.length) { card.hidden = true; return; }
+    $('#realRows').replaceChildren(...rows);
+    $('#realNote').textContent = 'Cuánto más o menos compra tu dólar en Argentina, descontada la inflación. Usa el dólar cripto (≈ Belo) a fin de cada mes y la inflación del INDEC; último dato publicado: ' + monthName(infl[n - 1].fecha) + '.';
+    card.hidden = false;
+  };
+
   const save = (list) => { try { localStorage.setItem(KEY, JSON.stringify({list, at: Date.now()})); } catch {} };
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
 
@@ -236,7 +294,7 @@ footer a{color:inherit}
   };
 
   // Paint cached values instantly, then fetch fresh ones.
-  try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) hist = c.hist; } catch {}
+  try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) { hist = c.hist; infl = c.infl || []; } } catch {}
   const last = load();
   if (last) render(last.list, last.at, true);
   refresh();

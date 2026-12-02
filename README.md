@@ -3,6 +3,7 @@
 A tiny installable web app (PWA) showing how many pesos you get per dollar: Belo (USDC) as the main card, plus MEP, cripto, oficial, blue and CCL.
 All prices are the *compra* rate (what you receive when selling dollars); the Belo card shows how it compares with MEP.
 Each row in the list shows its change vs yesterday's close and vs 30 days ago (daily history from https://api.argentinadatos.com, fetched once a day).
+A "Poder de compra de tu dólar" card compares the dollar (cripto rate, the closest proxy for Belo) with INDEC monthly inflation, for the last published month and the last 12 months, and says in words whether your dollar buys more or less.
 Rates come live every time the app opens, and every 5 minutes while it is open, from https://dolarapi.com and, for Belo, CriptoYa's USDC/ARS quote (https://criptoya.com/api/belo/usdc/ars/1). Both are free and need no API key.
 
 ## Files
