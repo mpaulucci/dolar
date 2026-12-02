@@ -98,10 +98,10 @@ footer a{color:inherit}
 
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
 
-  <section class="card rows" id="real" aria-label="Tipo de cambio real" hidden>
-    <h2>Tipo de cambio real</h2>
+  <section class="card rows" id="real" aria-label="Peso real" hidden>
+    <h2>Peso real</h2>
     <div id="realRows"></div>
-    <p>▼ = el peso se aprecia en términos reales · ▲ = se deprecia</p>
+    <p>▲ = el peso se fortalece en términos reales · ▼ = se debilita</p>
   </section>
 </main>
 
@@ -211,7 +211,7 @@ footer a{color:inherit}
   };
 
   try { ['oficial-hist', 'hist-v2'].forEach(k => localStorage.removeItem(k)); } catch {}
-  // Real exchange rate card. Both rows use the same convention: down = real peso appreciation.
+  // "Peso real" card.
   const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   const fmtPct = v => Math.abs(v).toFixed(1).replace('.', ',') + '%';
   const arrow = v => (v > 0.05 ? '▲ ' : v < -0.05 ? '▼ ' : '= ') + fmtPct(v);
@@ -227,33 +227,35 @@ footer a{color:inherit}
   };
   const renderReal = () => {
     const items = [];
-    // 1) ITCRM (BCRA): multilateral real exchange rate, base 17-12-15 = 100. Lower = stronger peso.
+    // Everything is expressed as the value of the PESO (IMF/BIS REER convention): up = stronger peso.
+    // 1) Multilateral: inverse of the BCRA's ITCRM (which is pesos per foreign basket, up = weaker peso).
     if (itc && itc.series && itc.series.length > 2) {
       const ser = itc.series, [lastD, lastV] = ser[ser.length - 1];
       const before = days => { const t = shift(lastD, days); const r = [...ser].reverse().find(x => x[0] <= t); return r ? r[1] : null; };
-      const ch = v => v ? arrow((lastV / v - 1) * 100) : null;
+      const ch = v => v ? arrow((v / lastV - 1) * 100) : null; // peso index = 1/ITCRM
       const d1 = ch(ser[ser.length - 2][1]), d30 = ch(before(30)), d365 = ch(before(365));
       const parts = [d1 && d1 + ' 1d', d30 && d30 + ' 30d', d365 && d365 + ' 12m'].filter(Boolean).join(' · ');
-      items.push(item('ITCRM', lastV.toFixed(1).replace('.', ','), [
+      const pesoIdx = (10000 / lastV).toFixed(1).replace('.', ',');
+      items.push(item('Multilateral', pesoIdx, [
         [parts, 'k'],
-        ['Peso más fuerte que el ' + Math.round(itc.pct_days_weaker_since_2003) + '% de los días desde 2003 (prom. ' + Math.round(itc.avg_since_2003) + ') · BCRA, ' + lastD.slice(8) + '/' + lastD.slice(5, 7)],
+        ['Más fuerte que el ' + Math.round(itc.pct_days_weaker_since_2003) + '% de los días desde 2003 · = 100/ITCRM (BCRA ' + lastV.toFixed(1).replace('.', ',') + ', ' + lastD.slice(8) + '/' + lastD.slice(5, 7) + ')'],
       ]));
     }
-    // 2) USD (cripto rate, proxy for Belo) deflated by INDEC CPI, same calendar months.
+    // 2) Vs USD: pesos per dollar (cripto rate, proxy for Belo) deflated by INDEC CPI, same calendar months.
     const h = hist.cripto, n = infl.length;
     if (h && h.length && n >= 13) {
       const at = d => [...h].reverse().find(x => x.fecha <= d);
       const real = (from, to, months) => {
         const a = at(from), b = at(to); if (!a || !b) return null;
         const usd = b.compra / a.compra - 1, ipc = months.reduce((acc, m) => acc * (1 + m.valor / 100), 1) - 1;
-        return {usd: usd * 100, ipc: ipc * 100, real: ((1 + usd) / (1 + ipc) - 1) * 100};
+        return {usd: usd * 100, ipc: ipc * 100, peso: ((1 + ipc) / (1 + usd) - 1) * 100};
       };
       const m1 = real(infl[n - 2].fecha, infl[n - 1].fecha, infl.slice(-1));
       const y1 = real(infl[n - 13].fecha, infl[n - 1].fecha, infl.slice(-12));
       if (m1 && y1) {
         const mon = MESES[+infl[n - 1].fecha.slice(5, 7) - 1];
-        items.push(item('USD real', arrow(y1.real) + ' 12m', [
-          [arrow(m1.real) + ' ' + mon + ' (USD ' + (m1.usd >= 0 ? '+' : '−') + fmtPct(m1.usd) + ', IPC ' + fmtPct(m1.ipc) + ')', 'k'],
+        items.push(item('Vs USD', arrow(y1.peso) + ' 12m', [
+          [arrow(m1.peso) + ' ' + mon + ' (USD ' + (m1.usd >= 0 ? '+' : '−') + fmtPct(m1.usd) + ', IPC ' + fmtPct(m1.ipc) + ')', 'k'],
           ['12m: USD ' + (y1.usd >= 0 ? '+' : '−') + fmtPct(y1.usd) + ', IPC ' + fmtPct(y1.ipc) + ' · dólar cripto deflactado por IPC'],
         ]));
       }
