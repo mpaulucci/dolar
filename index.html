@@ -81,12 +81,6 @@ footer a{color:inherit}
 <main>
   <div id="err" role="alert"></div>
 
-  <section class="card big" id="bolsa">
-    <div class="name"><span>Dólar MEP</span><span class="when"></span></div>
-    <div class="val"><small>$</small><span class="v">—</span></div>
-    <div class="sub"><span class="other">Venta —</span><span class="pill" hidden></span></div>
-  </section>
-
   <section class="card big" id="belo">
     <div class="name"><span>Belo · USDC</span><span class="when"></span></div>
     <div class="val"><small>$</small><span class="v">—</span></div>
@@ -96,18 +90,18 @@ footer a{color:inherit}
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
 </main>
 
-<footer>Precio grande = compra (lo que te pagan por cada dólar)<br>Datos: <a href="https://dolarapi.com" rel="noopener">DolarAPI</a> · Belo vía <a href="https://criptoya.com" rel="noopener">CriptoYa</a> (USDC/ARS)</footer>
+<footer>Precios = compra (lo que te pagan por cada dólar)<br>Datos: <a href="https://dolarapi.com" rel="noopener">DolarAPI</a> · Belo vía <a href="https://criptoya.com" rel="noopener">CriptoYa</a> (USDC/ARS)</footer>
 
 <script>
 {
   const API = 'https://dolarapi.com/v1/dolares';
   const BELO = 'https://criptoya.com/api/belo/usdc/ars/1';
-  const BIG = ['bolsa','belo'];
-  const HIST = 'https://api.argentinadatos.com/v1/cotizaciones/dolares/oficial';
-  const HKEY = 'oficial-hist';
-  let hist = null; // last ~45 daily closes of the oficial rate
+  const BIG = ['belo'];
+  const HIST = 'https://api.argentinadatos.com/v1/cotizaciones/dolares/';
+  const HKEY = 'hist-v2';
+  let hist = {}; // casa -> last ~45 daily closes
   const KEY = 'dolar-last';
-  const OTHERS = [['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
+  const OTHERS = [['bolsa','MEP'],['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
   const nf = new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const $ = s => document.querySelector(s);
 
@@ -132,22 +126,14 @@ footer a{color:inherit}
     const by = Object.fromEntries(list.map(d => [d.casa, d]));
     BIG.forEach(k => fillBig(k, by[k]));
 
-    // Who pays the most pesos per dollar right now?
-    const present = BIG.filter(k => by[k]);
-    const best = present.reduce((a, k) => (!a || by[k].compra > by[a].compra) ? k : a, null);
-    present.forEach(k => {
-      const pill = $('#' + k + ' .pill');
-      const isBest = k === best && present.length > 1;
-      let txt = '';
-      if (k !== 'bolsa' && by.bolsa) {
-        const pct = (by[k].compra / by.bolsa.compra - 1) * 100;
-        txt = (pct >= 0 ? '+' : '') + pct.toFixed(1).replace('.', ',') + '% vs MEP';
-      }
-      if (isBest) txt = txt ? 'Mejor · ' + txt : 'Mejor';
-      pill.textContent = txt;
-      pill.classList.toggle('best', isBest);
-      pill.hidden = !txt;
-    });
+    // Belo vs MEP: how much more (or less) Belo pays than the MEP right now.
+    const pill = $('#belo .pill');
+    if (by.belo && by.bolsa) {
+      const v = (by.belo.compra / by.bolsa.compra - 1) * 100;
+      pill.textContent = (v >= 0 ? '+' : '') + v.toFixed(1).replace('.', ',') + '% vs MEP';
+      pill.classList.add('best');
+      pill.hidden = false;
+    }
 
     const others = $('#others');
     others.replaceChildren(...OTHERS.filter(([k]) => by[k]).map(([k, label]) => {
@@ -158,7 +144,7 @@ footer a{color:inherit}
       const left = document.createElement('div'); left.append(b, document.createElement('br'), s);
       const st = document.createElement('strong'); st.textContent = '$ ' + nf.format(by[k].compra);
       const right = document.createElement('div'); right.className = 'right'; right.append(st);
-      const dl = k === 'oficial' ? deltaText(by[k].compra) : '';
+      const dl = deltaText(k, by[k].compra);
       if (dl) { const sm = document.createElement('small'); sm.className = 'delta'; sm.textContent = dl; right.append(sm); }
       row.append(left, right);
       return row;
@@ -174,28 +160,36 @@ footer a{color:inherit}
     return (v > 0.05 ? '▲ ' : v < -0.05 ? '▼ ' : '= ') + Math.abs(v).toFixed(1).replace('.', ',') + '%';
   };
   // "hoy" = live vs last close before today; "30d" = live vs the close 30 days ago.
-  const deltaText = (live) => {
-    if (!hist || !hist.length) return '';
+  const deltaText = (casa, live) => {
+    const h = hist[casa];
+    if (!h || !h.length) return '';
     const today = localDate();
     const d30 = localDate(new Date(Date.now() - 30 * 864e5));
-    const prev = [...hist].reverse().find(h => h.fecha < today);
-    const old = [...hist].reverse().find(h => h.fecha <= d30);
+    const prev = [...h].reverse().find(x => x.fecha < today);
+    const old = [...h].reverse().find(x => x.fecha <= d30);
     const parts = [];
     if (prev) parts.push(pct(live, prev.compra) + ' hoy');
     if (old) parts.push(pct(live, old.compra) + ' 30d');
     return parts.join(' · ');
   };
-  // History is ~370 KB, so fetch it at most once a day and keep the last 45 days.
+  // Full histories are a few hundred KB each, so fetch them at most once a day and keep the last 45 days.
   const loadHist = async () => {
-    try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) { hist = c.list; if (c.day === localDate()) return false; } } catch {}
-    try {
-      const all = await fetch(HIST).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
-      hist = all.slice(-45).map(h => ({fecha: h.fecha, compra: h.compra}));
-      try { localStorage.setItem(HKEY, JSON.stringify({day: localDate(), list: hist})); } catch {}
-      return true;
-    } catch { return false; }
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(HKEY)); } catch {}
+    if (cached) { hist = cached.hist; if (cached.day === localDate()) return false; }
+    const casas = OTHERS.map(([k]) => k);
+    const got = await Promise.allSettled(casas.map(k => fetch(HIST + k).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
+    let any = false;
+    got.forEach((g, i) => {
+      if (g.status === 'fulfilled') { hist[casas[i]] = g.value.slice(-45).map(x => ({fecha: x.fecha, compra: x.compra})); any = true; }
+    });
+    if (any && got.every(g => g.status === 'fulfilled')) {
+      try { localStorage.setItem(HKEY, JSON.stringify({day: localDate(), hist})); } catch {}
+    }
+    return any;
   };
 
+  try { localStorage.removeItem('oficial-hist'); } catch {}
   const save = (list) => { try { localStorage.setItem(KEY, JSON.stringify({list, at: Date.now()})); } catch {} };
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
 
@@ -242,7 +236,7 @@ footer a{color:inherit}
   };
 
   // Paint cached values instantly, then fetch fresh ones.
-  try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) hist = c.list; } catch {}
+  try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) hist = c.hist; } catch {}
   const last = load();
   if (last) render(last.list, last.at, true);
   refresh();
