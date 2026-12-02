@@ -1,7 +1,7 @@
 // Caches the app shell so it opens instantly and works offline.
 // Rates are NOT cached here; the page keeps the last values itself.
 // Bump VERSION whenever you change index.html so phones pick up the new version.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
