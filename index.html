@@ -113,8 +113,8 @@ footer a{color:inherit}
     <label for="ars">Convertir un precio en pesos</label>
     <div class="inrow"><span>$</span><input id="ars" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Precio en pesos"></div>
     <div class="out">
-      <div><b><span id="usdMep">—</span><small>USD</small></b><span id="usdMepL">precio en dólares</span></div>
       <div><b><span id="usdBelo">—</span><small>USDC</small></b><span id="usdBeloL">tu costo en Belo</span></div>
+      <div><b><span id="eurBelo">—</span><small>EUR</small></b><span id="eurBeloL">ese costo en euros</span></div>
     </div>
   </section>
 
@@ -127,7 +127,7 @@ footer a{color:inherit}
   </section>
 </main>
 
-<footer>Precios = compra (lo que te pagan por cada dólar)<br>Datos: <a href="https://dolarapi.com" rel="noopener">DolarAPI</a> · Belo vía <a href="https://criptoya.com" rel="noopener">CriptoYa</a> (USDC/ARS)</footer>
+<footer>Precios = compra (lo que te pagan por cada dólar)<br>Datos: <a href="https://dolarapi.com" rel="noopener">DolarAPI</a> · Belo vía <a href="https://criptoya.com" rel="noopener">CriptoYa</a> (USDC/ARS) · EUR/USD: BCE vía <a href="https://frankfurter.dev" rel="noopener">Frankfurter</a></footer>
 
 <script>
 {
@@ -145,7 +145,8 @@ footer a{color:inherit}
   const OTHERS = [['bolsa','MEP'],['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
   const nf = new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const $ = s => document.querySelector(s);
-  let rateMep = null, rateBelo = null; // pesos per dollar, for the converter
+  let rateBelo = null; // pesos per USDC sold in Belo, for the converter
+  let eurPerUsd = null; // ECB reference rate (Frankfurter API)
 
   const ago = iso => {
     const m = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -194,7 +195,6 @@ footer a{color:inherit}
       return row;
     }));
 
-    rateMep = by.bolsa ? (by.bolsa.compra + by.bolsa.venta) / 2 : null;
     rateBelo = by.belo ? by.belo.compra : null;
     convert();
     liveCripto = by.cripto ? by.cripto.compra : null;
@@ -321,15 +321,16 @@ footer a{color:inherit}
     renderReal();
   };
 
-  // Converter: peso price -> USD at MEP (mid) and -> USDC sold in Belo (compra).
+  // Converter: peso price -> USDC sold in Belo (compra) -> euros at the ECB EUR/USD reference rate.
   const usdFmt = new Intl.NumberFormat('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const parseArs = t => { const v = parseFloat(t.replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : null; };
   const convert = () => {
     const v = parseArs($('#ars').value);
-    $('#usdMep').textContent = v && rateMep ? usdFmt.format(v / rateMep) : '—';
-    $('#usdBelo').textContent = v && rateBelo ? usdFmt.format(v / rateBelo) : '—';
-    $('#usdMepL').textContent = 'precio real · MEP ' + (rateMep ? nf.format(rateMep) : '—');
+    const usdc = v && rateBelo ? v / rateBelo : null;
+    $('#usdBelo').textContent = usdc ? usdFmt.format(usdc) : '—';
+    $('#eurBelo').textContent = usdc && eurPerUsd ? usdFmt.format(usdc * eurPerUsd) : '—';
     $('#usdBeloL').textContent = 'tu costo · Belo ' + (rateBelo ? nf.format(rateBelo) : '—');
+    $('#eurBeloL').textContent = 'en euros · 1 € = ' + (eurPerUsd ? (1 / eurPerUsd).toFixed(4).replace('.', ',') : '—') + ' USD';
   };
   $('#ars').addEventListener('input', e => {
     // keep digits and one decimal comma; group thousands with dots as you type
@@ -339,6 +340,20 @@ footer a{color:inherit}
     e.target.value = dec.length ? grouped + ',' + dec.join('').slice(0, 2) : grouped;
     convert();
   });
+
+  // EUR/USD from the ECB via Frankfurter (updated once per business day); cached for offline use.
+  const FX = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR';
+  const loadFx = async () => {
+    try { const c = JSON.parse(localStorage.getItem('fx')); if (c) { eurPerUsd = c.eur; convert(); } } catch {}
+    try {
+      const j = await fetch(FX, {cache: 'no-cache'}).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      if (j.rates && j.rates.EUR) {
+        eurPerUsd = j.rates.EUR;
+        try { localStorage.setItem('fx', JSON.stringify({eur: eurPerUsd, date: j.date})); } catch {}
+        convert();
+      }
+    } catch {}
+  };
 
   // Status line: "Actualizado 09:38", or a quiet badge when offline / partially updated.
   const when = at => {
@@ -398,12 +413,13 @@ footer a{color:inherit}
   refresh();
   loadHist().then(changed => { const l = load(); if (changed && l) render(l.list); });
   loadItcrm();
+  loadFx();
 
-  $('#refresh').addEventListener('click', () => { refresh(); loadItcrm(); });
+  $('#refresh').addEventListener('click', () => { refresh(); loadItcrm(); loadFx(); });
   // Back online: fetch everything again.
-  window.addEventListener('online', () => { refresh(); loadItcrm(); loadHist().then(c => { const l = load(); if (c && l) render(l.list); }); });
+  window.addEventListener('online', () => { refresh(); loadItcrm(); loadFx(); loadHist().then(c => { const l = load(); if (c && l) render(l.list); }); });
   // Refresh whenever the app comes back to the foreground (e.g. reopened from the home screen).
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refresh(); loadItcrm(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refresh(); loadItcrm(); loadFx(); } });
   // And every 5 minutes while open.
   setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5 * 60 * 1000);
 
