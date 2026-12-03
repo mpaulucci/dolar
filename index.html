@@ -35,7 +35,11 @@ header{
 }
 @media (prefers-color-scheme:dark){header{background:#1E3A5F;color:#EAF2FA}}
 h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em}
-#status{font-size:13px;opacity:.8;margin-top:2px}
+#status{font-size:13px;margin-top:2px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#stTxt{opacity:.8}
+#badge{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:rgba(14,26,43,.14);white-space:nowrap}
+#badge::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.55;margin-right:5px;vertical-align:1px}
+@media (prefers-color-scheme:dark){#badge{background:rgba(255,255,255,.14)}}
 #refresh{
   min-width:44px;min-height:44px;border-radius:22px;border:0;
   background:rgba(255,255,255,.35);color:inherit;font-size:20px;cursor:pointer;
@@ -74,8 +78,16 @@ main{padding:0 16px 24px;margin:-40px auto 0;max-width:560px;display:grid;gap:12
 #real .l{display:block;font-size:13px;color:var(--muted);margin-top:2px}
 #real .l.k{color:var(--ink)}
 #real p{font-size:12px;color:var(--muted);margin:0 0 12px;line-height:1.4}
-#err{display:none;background:#FDECEC;color:#7A1C1C;border-radius:12px;padding:10px 14px;font-size:14px}
-@media (prefers-color-scheme:dark){#err{background:#3A1A1A;color:#F5C2C2}}
+.conv label{display:block;font-size:15px;font-weight:600;color:var(--muted)}
+.inrow{display:flex;align-items:baseline;gap:6px;border-bottom:2px solid var(--line);margin:6px 0 12px;padding-bottom:4px}
+.inrow:focus-within{border-color:var(--sky)}
+.inrow span{font-size:22px;font-weight:700;color:var(--muted)}
+.inrow input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font-family:inherit;font-size:26px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;outline:none;padding:4px 0}
+.inrow input::placeholder{color:var(--line)}
+.out{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.out b{display:block;font-size:20px;white-space:nowrap}
+.out b small{font-size:13px;font-weight:600;color:var(--muted);margin-left:4px}
+.out>div>span{display:block;font-size:13px;color:var(--muted);line-height:1.35}
 footer{text-align:center;font-size:13px;color:var(--muted);padding:4px 16px 20px}
 footer a{color:inherit}
 </style>
@@ -84,19 +96,26 @@ footer a{color:inherit}
 <header>
   <div>
     <h1>Dólar hoy</h1>
-    <div id="status">Cargando…</div>
+    <div id="status"><span id="stTxt">Cargando…</span><span id="badge" hidden></span></div>
   </div>
   <button id="refresh" aria-label="Actualizar"><span>↻</span></button>
 </header>
 
 <main>
-  <div id="err" role="alert"></div>
-
   <section class="card big" id="belo">
     <div class="name"><span>Belo · USDC</span><span class="when"></span></div>
     <div class="val"><small>$</small><span class="v">—</span></div>
     <div class="sub"><span class="other">Venta —</span></div>
     <div class="pills"><span class="pill best" id="vsOf" hidden></span><span class="pill" id="vsMep" hidden></span></div>
+  </section>
+
+  <section class="card conv" id="conv">
+    <label for="ars">Convertir un precio en pesos</label>
+    <div class="inrow"><span>$</span><input id="ars" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Precio en pesos"></div>
+    <div class="out">
+      <div><b><span id="usdMep">—</span><small>USD</small></b><span id="usdMepL">precio en dólares</span></div>
+      <div><b><span id="usdBelo">—</span><small>USDC</small></b><span id="usdBeloL">tu costo en Belo</span></div>
+    </div>
   </section>
 
   <section class="card rows" id="others" aria-label="Otras cotizaciones"></section>
@@ -126,6 +145,7 @@ footer a{color:inherit}
   const OTHERS = [['bolsa','MEP'],['cripto','Cripto'],['oficial','Oficial'],['blue','Blue'],['contadoconliqui','CCL']];
   const nf = new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const $ = s => document.querySelector(s);
+  let rateMep = null, rateBelo = null; // pesos per dollar, for the converter
 
   const ago = iso => {
     const m = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -144,7 +164,7 @@ footer a{color:inherit}
     el.querySelector('.when').textContent = ago(d.fechaActualizacion);
   };
 
-  const render = (list, fetchedAt, stale) => {
+  const render = (list) => {
     const by = Object.fromEntries(list.map(d => [d.casa, d]));
     BIG.forEach(k => fillBig(k, by[k]));
 
@@ -174,8 +194,9 @@ footer a{color:inherit}
       return row;
     }));
 
-    const t = new Date(fetchedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
-    $('#status').textContent = (stale ? 'Sin conexión · último dato ' : 'Actualizado ') + t;
+    rateMep = by.bolsa ? (by.bolsa.compra + by.bolsa.venta) / 2 : null;
+    rateBelo = by.belo ? by.belo.compra : null;
+    convert();
     liveCripto = by.cripto ? by.cripto.compra : null;
     renderReal();
   };
@@ -300,6 +321,37 @@ footer a{color:inherit}
     renderReal();
   };
 
+  // Converter: peso price -> USD at MEP (mid) and -> USDC sold in Belo (compra).
+  const usdFmt = new Intl.NumberFormat('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const parseArs = t => { const v = parseFloat(t.replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : null; };
+  const convert = () => {
+    const v = parseArs($('#ars').value);
+    $('#usdMep').textContent = v && rateMep ? usdFmt.format(v / rateMep) : '—';
+    $('#usdBelo').textContent = v && rateBelo ? usdFmt.format(v / rateBelo) : '—';
+    $('#usdMepL').textContent = 'precio real · MEP ' + (rateMep ? nf.format(rateMep) : '—');
+    $('#usdBeloL').textContent = 'tu costo · Belo ' + (rateBelo ? nf.format(rateBelo) : '—');
+  };
+  $('#ars').addEventListener('input', e => {
+    // keep digits and one decimal comma; group thousands with dots as you type
+    const raw = e.target.value.replace(/[^\d,]/g, '');
+    const [int, ...dec] = raw.split(',');
+    const grouped = (int || '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    e.target.value = dec.length ? grouped + ',' + dec.join('').slice(0, 2) : grouped;
+    convert();
+  });
+
+  // Status line: "Actualizado 09:38", or a quiet badge when offline / partially updated.
+  const when = at => {
+    const d = new Date(at), t = d.toLocaleTimeString('es-AR', {hour: '2-digit', minute: '2-digit', hour12: false});
+    return localDate(d) === localDate() ? t : d.toLocaleDateString('es-AR', {day: 'numeric', month: 'short'}) + ', ' + t;
+  };
+  const setStatus = (text, badge) => {
+    $('#stTxt').textContent = text;
+    const b = $('#badge');
+    b.textContent = badge || '';
+    b.hidden = !badge;
+  };
+
   const save = (list) => { try { localStorage.setItem(KEY, JSON.stringify({list, at: Date.now()})); } catch {} };
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
 
@@ -308,37 +360,31 @@ footer a{color:inherit}
     if (busy) return;
     busy = true;
     $('#refresh').classList.add('spin');
-    $('#err').style.display = 'none';
     try {
-    const [d, b] = await Promise.allSettled([
-      fetch(API, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error('DolarAPI ' + r.status); return r.json(); }),
-      fetch(BELO, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error('CriptoYa ' + r.status); return r.json(); }),
-    ]);
-    const last = load();
-    const prev = last ? last.list : [];
-    const list = [];
-    const fails = [];
-    if (d.status === 'fulfilled') list.push(...d.value.filter(x => x.casa !== 'belo'));
-    else { fails.push(d.reason.message); list.push(...prev.filter(x => x.casa !== 'belo')); }
-    if (b.status === 'fulfilled' && b.value.totalBid) {
-      list.push({casa: 'belo', compra: b.value.totalBid, venta: b.value.totalAsk,
-                 fechaActualizacion: new Date(b.value.time * 1000).toISOString()});
-    } else {
-      fails.push(b.status === 'rejected' ? b.reason.message : 'Belo sin datos');
-      const pb = prev.find(x => x.casa === 'belo'); if (pb) list.push(pb);
-    }
-    const ok = fails.length < 2;
-    if (ok) save(list);
-    if (list.length) render(list, ok ? Date.now() : (last ? last.at : Date.now()), !ok);
-    if (fails.length) {
-      const err = $('#err');
-      err.textContent = 'No se pudo actualizar: ' + fails.join(', ') + '.';
-      err.style.display = 'block';
-    }
+      const [d, b] = await Promise.allSettled([
+        fetch(API, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error('DolarAPI ' + r.status); return r.json(); }),
+        fetch(BELO, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error('CriptoYa ' + r.status); return r.json(); }),
+      ]);
+      const last = load();
+      const prev = last ? last.list : [];
+      const dOk = d.status === 'fulfilled', bOk = b.status === 'fulfilled' && !!b.value.totalBid;
+      if (!dOk && !bOk) {
+        // Offline (or both sources down): keep showing the last saved values.
+        if (last) render(last.list);
+        setStatus(last ? 'Datos de ' + when(last.at) : 'Sin datos guardados', 'Sin conexión');
+        return;
+      }
+      const list = [];
+      if (dOk) list.push(...d.value.filter(x => x.casa !== 'belo'));
+      else list.push(...prev.filter(x => x.casa !== 'belo'));
+      if (bOk) list.push({casa: 'belo', compra: b.value.totalBid, venta: b.value.totalAsk,
+                          fechaActualizacion: new Date(b.value.time * 1000).toISOString()});
+      else { const pb = prev.find(x => x.casa === 'belo'); if (pb) list.push(pb); }
+      save(list);
+      render(list);
+      setStatus('Actualizado ' + when(Date.now()), dOk ? (bOk ? '' : 'Belo sin actualizar') : 'Cotizaciones sin actualizar');
     } catch (e) {
-      const err = $('#err');
-      err.textContent = 'Error: ' + e.message;
-      err.style.display = 'block';
+      setStatus($('#stTxt').textContent, 'Error');
     } finally {
       busy = false;
       $('#refresh').classList.remove('spin');
@@ -348,12 +394,14 @@ footer a{color:inherit}
   // Paint cached values instantly, then fetch fresh ones.
   try { const c = JSON.parse(localStorage.getItem(HKEY)); if (c) { hist = c.hist; infl = c.infl || []; } } catch {}
   const last = load();
-  if (last) render(last.list, last.at, true);
+  if (last) { render(last.list); setStatus('Actualizando…'); }
   refresh();
-  loadHist().then(changed => { const l = load(); if (changed && l) render(l.list, l.at, false); });
+  loadHist().then(changed => { const l = load(); if (changed && l) render(l.list); });
   loadItcrm();
 
   $('#refresh').addEventListener('click', () => { refresh(); loadItcrm(); });
+  // Back online: fetch everything again.
+  window.addEventListener('online', () => { refresh(); loadItcrm(); loadHist().then(c => { const l = load(); if (c && l) render(l.list); }); });
   // Refresh whenever the app comes back to the foreground (e.g. reopened from the home screen).
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refresh(); loadItcrm(); } });
   // And every 5 minutes while open.
