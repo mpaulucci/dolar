@@ -82,8 +82,11 @@ main{padding:0 16px 24px;margin:-40px auto 0;max-width:560px;display:grid;gap:12
 .inrow{display:flex;align-items:baseline;gap:6px;border-bottom:2px solid var(--line);margin:6px 0 12px;padding-bottom:4px}
 .inrow:focus-within{border-color:var(--sky)}
 .inrow span{font-size:22px;font-weight:700;color:var(--muted)}
-.inrow input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font-family:inherit;font-size:26px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;outline:none;padding:4px 0}
-.inrow input::placeholder{color:var(--line)}
+.inrow input{flex:none;width:1.2ch;min-width:0;border:0;background:transparent;color:var(--ink);font-family:inherit;font-size:26px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;outline:none;padding:4px 0;letter-spacing:0;font-kerning:none}
+.inrow input::placeholder{color:var(--muted);opacity:.5}
+.inrow{position:relative;cursor:text}
+.unit{font-style:normal;font-size:22px;font-weight:700;color:var(--muted)}
+.mirror{position:absolute;visibility:hidden;white-space:pre;font-family:inherit;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:0;font-kerning:none}
 .out{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .out b{display:block;font-size:20px;white-space:nowrap}
 .out b small{font-size:13px;font-weight:600;color:var(--muted);margin-left:4px}
@@ -111,7 +114,7 @@ footer a{color:inherit}
 
   <section class="card conv" id="conv">
     <label for="ars">Convertir un precio en pesos</label>
-    <div class="inrow"><span>$</span><input id="ars" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Precio en pesos"></div>
+    <div class="inrow" id="inrow"><span>$</span><input id="ars" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Precio en miles de pesos"><em class="unit">mil</em><span class="mirror" id="arsM" aria-hidden="true"></span></div>
     <div class="out">
       <div><b><span id="usdBelo">—</span><small>USDC</small></b><span id="usdBeloL">tu costo en Belo</span></div>
       <div><b><span id="eurBelo">—</span><small>EUR</small></b><span id="eurBeloL">ese costo en euros</span></div>
@@ -325,7 +328,7 @@ footer a{color:inherit}
   const usdFmt = new Intl.NumberFormat('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const parseArs = t => { const v = parseFloat(t.replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : null; };
   const convert = () => {
-    const v = parseArs($('#ars').value);
+    const k = parseArs($('#ars').value), v = k === null ? null : k * 1000; // field is in thousands of pesos
     const usdc = v && rateBelo ? v / rateBelo : null;
     $('#usdBelo').textContent = usdc ? usdFmt.format(usdc) : '—';
     $('#eurBelo').textContent = usdc && eurPerUsd ? usdFmt.format(usdc * eurPerUsd) : '—';
@@ -337,9 +340,17 @@ footer a{color:inherit}
     const raw = e.target.value.replace(/[^\d,]/g, '');
     const [int, ...dec] = raw.split(',');
     const grouped = (int || '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    e.target.value = dec.length ? grouped + ',' + dec.join('').slice(0, 2) : grouped;
+    e.target.value = dec.length ? grouped + ',' + dec.join('').slice(0, 3) : grouped;
+    fitInput();
     convert();
   });
+  const fitInput = () => {
+    const i = $('#ars'), m = $('#arsM');
+    m.textContent = i.value || i.placeholder;
+    i.style.width = Math.ceil(m.getBoundingClientRect().width + 10) + 'px';
+  };
+  $('#inrow').addEventListener('click', () => $('#ars').focus());
+  fitInput();
 
   // EUR/USD from the ECB via Frankfurter (updated once per business day); cached for offline use.
   const FX = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR';
