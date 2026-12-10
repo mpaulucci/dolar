@@ -336,11 +336,13 @@ footer a{color:inherit}
     $('#eurBeloL').textContent = 'en euros · 1 € = ' + (eurPerUsd ? (1 / eurPerUsd).toFixed(4).replace('.', ',') : '—') + ' USD';
   };
   $('#ars').addEventListener('input', e => {
-    // The field is in thousands, so '.' and ',' both mean decimals (9.1 or 9,1 = $9.100); shown as a comma.
-    const raw = e.target.value.replace(/\./g, ',').replace(/[^\d,]/g, '');
-    const [int, ...dec] = raw.split(',');
-    const whole = (int || '').replace(/^0+(?=\d)/, '') || (dec.length ? '0' : '');
-    e.target.value = dec.length ? whole + ',' + dec.join('').slice(0, 3) : whole;
+    // The field is in thousands, so '.' and ',' both mean decimals (9.1 or 9,1 = $9.100).
+    // Keep whichever separator was typed; drop any extra separators.
+    const raw = e.target.value.replace(/[^\d.,]/g, '');
+    const m = raw.match(/^(\d*)([.,])?(.*)$/);
+    const sep = m[2] || '', dec = m[3].replace(/[^\d]/g, '').slice(0, 3);
+    const whole = m[1].replace(/^0+(?=\d)/, '') || (sep ? '0' : '');
+    e.target.value = sep ? whole + sep + dec : whole;
     fitInput();
     convert();
   });
