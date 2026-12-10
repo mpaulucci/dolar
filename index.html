@@ -326,7 +326,7 @@ footer a{color:inherit}
 
   // Converter: peso price -> USDC sold in Belo (compra) -> euros at the ECB EUR/USD reference rate.
   const usdFmt = new Intl.NumberFormat('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  const parseArs = t => { const v = parseFloat(t.replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : null; };
+  const parseArs = t => { const v = parseFloat(t.replace(',', '.')); return isFinite(v) ? v : null; };
   const convert = () => {
     const k = parseArs($('#ars').value), v = k === null ? null : k * 1000; // field is in thousands of pesos
     const usdc = v && rateBelo ? v / rateBelo : null;
@@ -336,11 +336,11 @@ footer a{color:inherit}
     $('#eurBeloL').textContent = 'en euros · 1 € = ' + (eurPerUsd ? (1 / eurPerUsd).toFixed(4).replace('.', ',') : '—') + ' USD';
   };
   $('#ars').addEventListener('input', e => {
-    // keep digits and one decimal comma; group thousands with dots as you type
-    const raw = e.target.value.replace(/[^\d,]/g, '');
+    // The field is in thousands, so '.' and ',' both mean decimals (9.1 or 9,1 = $9.100); shown as a comma.
+    const raw = e.target.value.replace(/\./g, ',').replace(/[^\d,]/g, '');
     const [int, ...dec] = raw.split(',');
-    const grouped = (int || '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    e.target.value = dec.length ? grouped + ',' + dec.join('').slice(0, 3) : grouped;
+    const whole = (int || '').replace(/^0+(?=\d)/, '') || (dec.length ? '0' : '');
+    e.target.value = dec.length ? whole + ',' + dec.join('').slice(0, 3) : whole;
     fitInput();
     convert();
   });

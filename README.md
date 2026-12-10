@@ -6,7 +6,7 @@ Each row in the list shows its change vs yesterday's close and vs 30 days ago (d
 A "Tipo de cambio real" card shows:
 - **ITCRM** (BCRA's multilateral real exchange rate, base 17-12-15 = 100; lower = stronger peso) with 1d and 12m change and where today sits vs. all days since 2003. A GitHub Action (`.github/workflows/itcrm.yml`) downloads BCRA's Excel twice a day and writes `itcrm.json`, because the BCRA file can't be fetched from a browser. The 30d change is not shown: BCRA's most recent values are provisional and, as of Dec 2026, the 30d move was hard to reconcile with the nominal move plus published/expected inflation.
 - **Peso real vs USD** (up = stronger peso) over the last 30 days and 12 months, to today: the cripto dollar (closest proxy for Belo) against a daily CPI index built from INDEC monthly IPC (spread geometrically within each month) and, after the last published month, extended at the average of the last 3 months.
-A converter (input in thousands of pesos: type 55 for $55.000) turns a peso price into the USDC it costs you when selling in Belo, and that cost in euros at the ECB EUR/USD reference rate (Frankfurter API).
+A converter (input in thousands of pesos: type 55 for $55.000, and 9.1 or 9,1 for $9.100) turns a peso price into the USDC it costs you when selling in Belo, and that cost in euros at the ECB EUR/USD reference rate (Frankfurter API).
 Offline, the app keeps showing the last saved values with a small "Sin conexión" badge.
 Rates come live every time the app opens, and every 5 minutes while it is open, from https://dolarapi.com and, for Belo, CriptoYa's USDC/ARS quote (https://criptoya.com/api/belo/usdc/ars/1). Both are free and need no API key.
 
